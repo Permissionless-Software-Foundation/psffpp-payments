@@ -7,8 +7,16 @@ Agent handoff plan for integrating CashScript pool payments with PSFFPP: indexer
 ## Locked design decisions
 
 - **Pool address rotation** is expected; historical validation answers: at claim height H, was A a legitimate Pool, and did `paymentTxid` send ≥ required sats to A?
-- **Registry:** trusted **controller address** posts append-only OP_RETURN updates; pin-service syncs them by **pulling controller TX history**. Multisig later.
-- **Bootstrap:** `POOL_REGISTRY_CONTROLLER` (cashaddr) in pin-service config — only spends from that address may update the registry.
+- **Registry:** the append-only registry of epochs is posted on-chain as `PSP1` OP_RETURNs.
+  **Two-tier auth (PS010 v2 §4.2):** an **interim single-controller** bootstrap
+  (`POOL_REGISTRY_CONTROLLER`) exists *only* to get the registry running before the
+  council layer is deployed — it is NOT the governance model; the **long-term (normative)**
+  authority is a **P2SH multisig council of node-operators** authorizing each epoch via
+  **PS009 v2 — Multisig Rate Approval** (`psf-multisig-approval` v3 / `ps009v2` reference
+  implementation). Pin-service syncs by pulling authority TX history on chain.
+- **Bootstrap:** `POOL_REGISTRY_CONTROLLER` (cashaddr) in pin-service config — only spends
+  from that address may update the registry **while the interim tier is in force** (PS010 v2
+  §4.2). It MUST NOT be presented as, or relied on as, the governance model.
 - **Pricing:** each registry announcement bakes **`satsPerMb`** (target ~$0.01/MB at announcement time). Claims in an epoch use that epoch’s rate — no live oracle on validation/sync.
 - **Claims:** reuse existing Pin Claim OP_RETURN; first TXID field is legacy PoB **or** BCH `paymentTxid`. Pin-service **dual-detects**.
 - **Registry ownership:** **ipfs-file-pin-service** (not the indexer).
@@ -82,7 +90,19 @@ OP_PUSHDATA <prevRegistryTxidBin32>
 
 **Detection code path:** same approach as `isPinClaim` in `psf-slp-indexer-g2` (`src/adapters/transaction.js`): read `vout[0].scriptPubKey.hex`, check prefix/includes `6a0450535031`, then `Script.toASM` + split pushes.
 
-**Auth rule:** accept a registry TX only if the **first vin’s prevout address** equals configured `POOL_REGISTRY_CONTROLLER` (normalized cashaddr). Do not accept “controller somewhere later in vin list” for v1.
+**Auth rule (two tiers, PS010 v2 §4.2):**
+
+- **Interim (short-term):** accept a registry TX only if the **first vin’s prevout address**
+  equals configured `POOL_REGISTRY_CONTROLLER` (normalized cashaddr). Do not accept
+  “controller somewhere later in vin list”. Temporary bootstrap only.
+- **Long-term (normative):** first vin’s prevout is the **council’s known P2SH address** and
+  the accompanying **n-of-m approval transaction is verified per PS009 v2** (see
+  `psf-multisig-approval` v3 `ps009v2.validateApproval`, reference-first). The approved
+  datum is the announcement record itself — **no IPFS lookup at validation**; all epoch
+  values are read on chain. No single address or entity may set the price or redirect the pool.
+
+Comparisons are on normalized cashaddr / P2SH locking payloads, never on the raw script of a
+later input, and never on any output.
 
 **Chain rule:** `prevRegistryTxid` must equal the previous accepted announcement’s txid (or 32 zero bytes if DB empty / genesis). Reject if tip already has a different child (no forks).
 
@@ -107,7 +127,7 @@ Contracts already exist; operators still need:
 
 | Script | Purpose |
 |--------|---------|
-| `scripts/announce-registry.mjs` | Load controller WIF from env (never commit); build PSP1 OP_RETURN + dust+fee inputs; broadcast; print txid + decoded fields |
+| `scripts/announce-registry.mjs` | Interim: load controller WIF from env (never commit); build PSP1 OP_RETURN + dust+fee inputs; broadcast; print txid + decoded fields. Long-term: replaced by council PS009 v2 approval flow (build UT + n-of-m AT per `psf-multisig-approval` v3) |
 | `scripts/compute-sats-per-mb.mjs` | Ops helper: inputs USD/MB (default 0.01) + BCH/USD → integer `satsPerMb` (round **up**) |
 | Existing `deploy.mjs` / `addresses.mjs` | Unchanged; announce consumes `poolAddress` from deployment JSON |
 
@@ -132,17 +152,18 @@ Contracts already exist; operators still need:
 
 ### Config (`config/env/common.js`)
 
-- `POOL_REGISTRY_CONTROLLER` (required for BCH path)
+- `POOL_REGISTRY_CONTROLLER` (interim bootstrap; required for the BCH path while the interim tier is in force — remove/replace when the council layer deploys)
 - `ACCEPT_BCH_POOL_PAYMENT` (default true when controller set)
 - `ACCEPT_LEGACY_PSF_POB` (default true)
 - Optional seed: `POOL_REGISTRY_SEED_ADDRESS`, `POOL_REGISTRY_SEED_VALID_FROM`, `POOL_REGISTRY_SEED_SATS_PER_MB`
-- `POOL_REGISTRY_SYNC_MS` — timer interval for controller history refresh
-- Optional `POOL_REGISTRY_HISTORY_FROM` — block height floor when paging controller history
+- `POOL_REGISTRY_SYNC_MS` — timer interval for authority (controller / council P2SH) history refresh
+- Optional `POOL_REGISTRY_HISTORY_FROM` — block height floor when paging authority history
+- Long-term: `POOL_REGISTRY_COUNCIL` (P2SH address) + n-of-m config for **PS009 v2** verification on sync (reference `psf-multisig-approval` v3)
 
 ### Registry adapter + Mongo
 
 - Model fields: `registryTxid`, `poolAddress`, `validFromHeight`, `satsPerMb`, `prevRegistryTxid`, `controllerAddress`, `height` (block height of announcement TX if known), `createdAt`
-- `syncFromController()` using the same wallet stack already used for `getTxData` (minimal-slp-wallet / psf-bch-api): page controller address history, decode PSP1 via shared lib, verify controller + chain link, upsert sorted by `validFromHeight`
+- `syncFromAuthority()` using the same wallet stack already used for `getTxData` (minimal-slp-wallet / psf-bch-api): page **interim controller** (or long-term **council P2SH**) history, decode PSP1 via shared lib, verify auth (controller first-vin or PS009 v2 approval) + chain link, upsert sorted by `validFromHeight`
 - Refresh on boot, timer, and once before BCH validation if last sync older than N seconds
 - `getEpochAtHeight(H)`, `getCurrentEpoch()`
 
@@ -171,7 +192,7 @@ Keep webhook field name `proofOfBurnTxid`.
 - Wrong epoch address at height H → fail.
 - Payment txid reuse across claims → follow existing `handleRenewal` / TXID-keyed semantics (do not invent a new reuse policy).
 - Payment amount sufficient but claim height before `validFromHeight` → fail.
-- Controller history pagination gaps → sync must paginate to genesis of controller or `POOL_REGISTRY_HISTORY_FROM`.
+- Controller/council history pagination gaps → sync must paginate to genesis of the authority address or `POOL_REGISTRY_HISTORY_FROM`.
 - Address format: canonicalize carefully; never require token-cashaddr.
 
 ### Persistence (`src/adapters/localdb/models/pins.js`)
@@ -211,7 +232,7 @@ If burn/claim construction lives mainly in npm `psffpp`, update that package sim
 
 1. `psffpp-payments`: deploy Pool+Shares → deployment JSON with `poolAddress`.
 2. `compute-sats-per-mb` → integer rate.
-3. `announce-registry` from controller wallet (link previous tip).
+3. `announce-registry` (interim controller; long-term: council PS009 v2 UT+AT flow) — link previous tip.
 4. Pin-service syncs → `GET /ipfs/payment-address` matches.
 5. User/CLI pays pool and claims with payment txid.
 6. Indexer webhooks; pin-service dual-validates and pins.
@@ -219,7 +240,7 @@ If burn/claim construction lives mainly in npm `psffpp`, update that package sim
 
 ## Genesis / late-sync
 
-Indexer IBD still replays all Pin Claim webhooks. Pin-service syncs **full controller TX history** before/during BCH validation so month-old pool addresses resolve. The payment-address API is never the source of truth for historical checks.
+Indexer IBD still replays all Pin Claim webhooks. Pin-service syncs **full authority TX history** (interim controller today; council P2SH once deployed) before/during BCH validation so month-old pool addresses resolve. The payment-address API is never the source of truth for historical checks.
 
 ---
 
@@ -227,7 +248,7 @@ Indexer IBD still replays all Pin Claim webhooks. Pin-service syncs **full contr
 
 - CashScript cron/GUI; redesigning Pool to avoid address rotation
 - Indexer webhook retry queue
-- Multisig controller (note as future)
+- ~~Multisig controller (note as future)~~ → **deployed**: PS009 v2 council approval (see `psf-multisig-approval` v3 `ps009v2` ref impl, PR #18); long-term auth covers by spec §4.2
 - Live USD/BCH oracle at claim validation time
 - Formal PS010 spec merge (recommend follow-up PR)
 
