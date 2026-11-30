@@ -14,6 +14,10 @@ Agent handoff plan for integrating CashScript pool payments with PSFFPP: indexer
   authority is a **P2SH multisig council of node-operators** authorizing each epoch via
   **PS009 v2 — Multisig Rate Approval** (`psf-multisig-approval` v3 / `ps009v2` reference
   implementation). Pin-service syncs by pulling authority TX history on chain.
+  **Reference status (2026-11-30):** the `ps009v2` reference impl now ships
+  `validateRegistryChain()` (PS010 §4.3), `resolveRegistryEpoch()` (§4.4),
+  `addCouncilSignatures()`, and `PSP1_LOKAD_HEX`/`PSP1_VERSION` (`lib/ps009v2/psp1-codec.js`,
+  `psf-multisig-approval` v3), with council-boundary vectors landed in PR #19 (ref-first).
 - **Bootstrap:** `POOL_REGISTRY_CONTROLLER` (cashaddr) in pin-service config — only spends
   from that address may update the registry **while the interim tier is in force** (PS010 v2
   §4.2). It MUST NOT be presented as, or relied on as, the governance model.
@@ -97,9 +101,15 @@ OP_PUSHDATA <prevRegistryTxidBin32>
   “controller somewhere later in vin list”. Temporary bootstrap only.
 - **Long-term (normative):** first vin’s prevout is the **council’s known P2SH address** and
   the accompanying **n-of-m approval transaction is verified per PS009 v2** (see
-  `psf-multisig-approval` v3 `ps009v2.validateApproval`, reference-first). The approved
+  `psf-multisig-approval` v3 `ps009v2.validateApproval` + `validateRegistryChain`,
+  reference-first; vectors in PR #19). The approved
   datum is the announcement record itself — **no IPFS lookup at validation**; all epoch
   values are read on chain. No single address or entity may set the price or redirect the pool.
+
+  Sync implementers: use `ps009v2.resolveRegistryEpoch({ epochs | chain, height })` for
+  `getEpochAtHeight`/`getCurrentEpoch` semantics and `validateRegistryChain()` for the
+  append-only chain rule below (`prevRegistryTxid` linking). Non-council signers are
+  rejected loudly and multi-round approval is verified byte-identical to one-shot (§2/§5).
 
 Comparisons are on normalized cashaddr / P2SH locking payloads, never on the raw script of a
 later input, and never on any output.
@@ -248,7 +258,9 @@ Indexer IBD still replays all Pin Claim webhooks. Pin-service syncs **full autho
 
 - CashScript cron/GUI; redesigning Pool to avoid address rotation
 - Indexer webhook retry queue
-- ~~Multisig controller (note as future)~~ → **deployed**: PS009 v2 council approval (see `psf-multisig-approval` v3 `ps009v2` ref impl, PR #18); long-term auth covers by spec §4.2
+- ~~Multisig controller (note as future)~~ → **deployed (ref-first)**: PS009 v2 council
+  approval (see `psf-multisig-approval` v3 `ps009v2` ref impl — kernel PR #18 merged,
+  council-boundary vectors PR #19); long-term auth covers by spec §4.2
 - Live USD/BCH oracle at claim validation time
 - Formal PS010 spec merge (recommend follow-up PR)
 
