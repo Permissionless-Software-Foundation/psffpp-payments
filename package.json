@@ -16,6 +16,11 @@
     "test": "npm run compile && mocha --timeout 30000 'test/**/*.test.js'",
     "test:unit": "npm test"
   },
+  "standard": {
+    "env": [
+      "mocha"
+    ]
+  },
   "keywords": [
     "bitcoin-cash",
     "cashscript",
