@@ -39,6 +39,7 @@ import {
   privateKeyToP2pkhCashAddress
 } from '@bitauth/libauth'
 import {
+  DUST_SATS,
   ZERO_TXID,
   decodeAnnouncement,
   encodeAnnouncement
@@ -247,8 +248,32 @@ async function buildAnnouncementTransaction ({
         continue
       }
 
+      // CashScript estimates the change fee before the change output exists, so
+      // the final signature can be a byte or two longer than the estimate. Recheck
+      // against the signed transaction size and shave any shortfall off change.
+      let feeSats
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const txSize = builder.getTransactionSize()
+        const requiredFee = BigInt(Math.ceil(feeRate * Number(txSize)))
+        const inputSats = selected.reduce((sum, utxo) => sum + utxo.satoshis, 0n)
+        const outputSats = builder.outputs.reduce((sum, output) => sum + output.amount, 0n)
+        feeSats = inputSats - outputSats
+
+        if (feeSats >= requiredFee) break
+
+        if (attempt === 9) {
+          throw new Error('could not settle a fee at the configured rate; lower --fee-rate')
+        }
+
+        const change = builder.outputs[1]
+        const shortfall = requiredFee - feeSats
+        if (change.amount - shortfall < BigInt(DUST_SATS)) {
+          throw new Error('change after fee would be dust; add funds or lower --fee-rate')
+        }
+        change.amount -= shortfall
+      }
+
       const txHex = builder.build()
-      const { feeSats } = builder.calculateTransactionFee()
       return {
         scriptHex: announcement.scriptHex,
         fields: decodeAnnouncement(announcement.scriptHex),
