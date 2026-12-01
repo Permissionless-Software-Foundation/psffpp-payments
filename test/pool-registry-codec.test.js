@@ -3,6 +3,12 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  binToHex,
+  decodeTransaction,
+  encodeTransaction,
+  hexToBin
+} from '@bitauth/libauth'
+import {
   ZERO_TXID,
   decodeAnnouncement,
   encodeAnnouncement,
@@ -186,6 +192,124 @@ describe('PSP1 registry codec', function () {
       }),
       (err) => err.code === 'PSP1_BAD_ADDRESS'
     )
+  })
+
+  it('handles push-data length boundaries 75/76/255/256', function () {
+    const cases = [
+      { length: 75, prefix: '6a4b' },
+      { length: 76, prefix: '6a4c4c' },
+      { length: 255, prefix: '6a4cff' },
+      { length: 256, prefix: '6a4d0001' }
+    ]
+    for (const vector of cases) {
+      const script = opReturnScript([Buffer.alloc(vector.length, 0x61)])
+      assert.equal(script.slice(0, vector.prefix.length), vector.prefix)
+      assert.equal(script.length, vector.prefix.length + vector.length * 2)
+    }
+  })
+
+  it('rejects a record with too many pushes (7 instead of 6)', function () {
+    const sevenPushes = opReturnScript([
+      Buffer.from('50535031', 'hex'),
+      Buffer.from([1]),
+      Buffer.from(genesis.expected.poolCashAddr, 'utf8'),
+      Buffer.from('c0090e0000000000', 'hex'),
+      Buffer.from('d007000000000000', 'hex'),
+      Buffer.alloc(32),
+      Buffer.from([0])
+    ])
+    assert.throws(
+      () => decodeAnnouncement(sevenPushes),
+      (err) => err.code === 'PSP1_BAD_LENGTH' && /exactly 6 pushes/.test(err.message)
+    )
+  })
+
+  it('rejects 31- and 33-byte prevRegistryTxid values', function () {
+    assert.throws(
+      () => encodeAnnouncement({
+        poolCashAddr: genesis.expected.poolCashAddr,
+        validFromHeight: 1,
+        satsPerMb: 1,
+        prevRegistryTxid: '00'.repeat(31)
+      }),
+      (err) => err.code === 'PSP1_BAD_LENGTH'
+    )
+    assert.throws(
+      () => encodeAnnouncement({
+        poolCashAddr: genesis.expected.poolCashAddr,
+        validFromHeight: 1,
+        satsPerMb: 1,
+        prevRegistryTxid: '00'.repeat(33)
+      }),
+      (err) => err.code === 'PSP1_BAD_LENGTH'
+    )
+
+    for (const length of [31, 33]) {
+      const badTxid = opReturnScript([
+        Buffer.from('50535031', 'hex'),
+        Buffer.from([1]),
+        Buffer.from(genesis.expected.poolCashAddr, 'utf8'),
+        Buffer.from('c0090e0000000000', 'hex'),
+        Buffer.from('d007000000000000', 'hex'),
+        Buffer.alloc(length)
+      ])
+      assert.throws(
+        () => decodeAnnouncement(badTxid),
+        (err) => err.code === 'PSP1_BAD_LENGTH' && /prevRegistryTxid/.test(err.message)
+      )
+    }
+  })
+
+  it('round-trips 2^64-1 for both uint64 fields', function () {
+    const maxUint64 = 2n ** 64n - 1n
+    const encoded = encodeAnnouncement({
+      poolCashAddr: genesis.expected.poolCashAddr,
+      validFromHeight: maxUint64,
+      satsPerMb: maxUint64,
+      prevRegistryTxid: ZERO_TXID
+    })
+    const decoded = decodeAnnouncement(encoded.scriptHex)
+    assert.equal(decoded.validFromHeight, maxUint64)
+    assert.equal(decoded.satsPerMb, maxUint64)
+  })
+
+  it('does not treat a non-OP_RETURN script that merely contains the lokad as PSP1', function () {
+    const notOpReturn = '76a914' + '00'.repeat(20) + '6a0450535031' + '88ac'
+    assert.equal(decodeAnnouncement(notOpReturn), null)
+    assert.equal(isPsP1(notOpReturn), false)
+  })
+
+  it('rejects a bare raw transaction hex instead of silently returning null', function () {
+    const rawTxHex = binToHex(encodeTransaction({
+      version: 2,
+      inputs: [{
+        outpointTransactionHash: new Uint8Array(32),
+        outpointIndex: 0,
+        unlockingBytecode: new Uint8Array(),
+        sequenceNumber: 0xffffffff
+      }],
+      outputs: [{
+        lockingBytecode: hexToBin(genesis.scriptHex),
+        valueSatoshis: 0n
+      }],
+      locktime: 0
+    }))
+
+    assert.throws(
+      () => decodeAnnouncement(rawTxHex),
+      (err) => err.code === 'PSP1_INPUT_LOOKS_LIKE_RAW_TX'
+    )
+    assert.throws(
+      () => decodeAnnouncement({ hex: rawTxHex }),
+      (err) => err.code === 'PSP1_INPUT_LOOKS_LIKE_RAW_TX'
+    )
+
+    const fromHex = decodeAnnouncement({ txHex: rawTxHex })
+    assert.equal(fromHex.poolCashAddr, genesis.expected.poolCashAddr)
+    assert.equal(fromHex.scriptHex, genesis.scriptHex)
+
+    const fromDecoded = decodeAnnouncement({ tx: decodeTransaction(hexToBin(rawTxHex)) })
+    assert.equal(fromDecoded.poolCashAddr, genesis.expected.poolCashAddr)
   })
 
   it('rejects invalid height and satsPerMb inputs', function () {
