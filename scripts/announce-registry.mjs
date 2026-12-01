@@ -366,7 +366,7 @@ async function main () {
   }
 
   if (!args.broadcast) {
-    result.unsignedTxHex = built ? built.txHex : null
+    result.txHex = built ? built.txHex : null
     result.feeRate = args.feeRate
     result.inputCount = built ? built.inputCount : 0
     result.changeSats = built ? built.changeSats : null
@@ -376,7 +376,7 @@ async function main () {
 
   if (!args.broadcast) {
     const warning = envWif
-      ? 'DRY RUN: built and signed locally; nothing broadcast.'
+      ? 'DRY RUN: built and signed locally; nothing broadcast. The printed txHex is fully signed and broadcastable — anyone holding it can broadcast.'
       : 'DRY RUN: no POOL_REGISTRY_CONTROLLER_WIF set, so no funding tx was built; nothing broadcast.'
     console.error(warning)
     if (built) {
