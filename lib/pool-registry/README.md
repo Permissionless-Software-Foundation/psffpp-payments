@@ -63,8 +63,20 @@ with a stable `code` (`PSP1_UNKNOWN_VERSION`, `PSP1_BAD_LENGTH`,
 `PSP1_BAD_ADDRESS`, `PSP1_BAD_HEIGHT`, `PSP1_BAD_SATS_PER_MB`) for malformed
 PSP1 records.
 
-Pricing helpers round **up**. Pin-service applies the BCH dust floor (546 sats)
-as its own payment policy; `requiredSats()` intentionally does not.
+`requiredSats()` is the single normative definition of the PS010 §3
+required-amount rule:
+
+```text
+max( ceil(fileSizeBytes * satsPerMb / 1e6),   # metered charge
+     ceil(satsPerMb / 10),                    # 100 KB minimum charge
+     546 )                                    # BCH dust floor
+```
+
+The 100 KB minimum charge and BCH dust floor live in this helper, exported as
+`MIN_CHARGE_BYTES` (100000) and `DUST_SATS` (546). The pin-service imports this
+module, and clients and validators **must not** re-derive or add floors of their
+own. `computeSatsPerMb()` is an ops convenience for deriving an integer epoch
+rate; it deliberately does not interact with these floors.
 
 ## Parity / reference implementation
 

@@ -124,7 +124,7 @@ later input, and never on any output.
 
 - `encodeAnnouncement({ poolCashAddr, validFromHeight, satsPerMb, prevRegistryTxid }) → hex script / outputs`
 - `decodeAnnouncement(opReturnHexOrAsm) → fields | null`
-- `requiredSats({ fileSizeBytes, satsPerMb }) → ceil(fileSizeBytes / 1e6 * satsPerMb)`
+- `requiredSats({ fileSizeBytes, satsPerMb }) → max(ceil(fileSizeBytes * satsPerMb / 1e6), ceil(satsPerMb / 10), 546)` — the single normative PS010 §3 definition, including the 100 KB minimum charge and BCH dust floor; clients and validators must not re-derive floors
 - Unit tests with **fixture vectors** in `psffpp-payments/test/fixtures/registry-opreturn.json`
 
 Pin-service and announce CLI **must** import this lib (path dependency or published workspace package) — do not reimplement decode in pin-service.
