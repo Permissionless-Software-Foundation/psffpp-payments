@@ -3,7 +3,31 @@
   "version": "1.0.0",
   "description": "CashScript payout contracts for PSFFPP circular-economy payments on Bitcoin Cash",
   "type": "module",
-  "main": "index.js",
+  "main": "lib/pool-registry/index.js",
+  "exports": {
+    ".": "./lib/pool-registry/index.js",
+    "./package.json": "./package.json",
+    "./artifacts/*": "./artifacts/*",
+    "./contracts/*": "./contracts/*"
+  },
+  "files": [
+    "lib/",
+    "scripts/",
+    "artifacts/",
+    "contracts/",
+    "config/deploy.mainnet.example.json",
+    "docs/*.md",
+    "docs/diagrams/*.mmd",
+    "docs/diagrams/render.sh"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Permissionless-Software-Foundation/psffpp-payments.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Permissionless-Software-Foundation/psffpp-payments/issues"
+  },
+  "homepage": "https://github.com/Permissionless-Software-Foundation/psffpp-payments#readme",
   "scripts": {
     "compile": "node scripts/compile.mjs",
     "addresses": "node scripts/addresses.mjs",
