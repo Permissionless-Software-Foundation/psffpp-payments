@@ -62,8 +62,9 @@ const DEFAULT_FEE_RATE = 1
 const DUST_SATS = 546
 
 const SIGHASH = HashType.SIGHASH_ALL | HashType.SIGHASH_UTXOS
-const CASHSCRIPT_NETWORKS = Object.values(Network)
-const NETWORK_ALIASES = { testnet: Network.TESTNET4 }
+const MAINNET_PREFIX = 'bitcoincash:'
+const MAINNET_ONLY_MESSAGE =
+  'this CLI only announces on BCH mainnet; the pool address must be a bitcoincash: P2SH32 p-address'
 const ANNOUNCEMENT_FIELDS = [
   'lokad',
   'version',
@@ -183,42 +184,38 @@ n-of-m PS009 v2 approval (psf-multisig-approval v3).
 `
 }
 
-function prefixForNetwork (network) {
-  return network === Network.MAINNET ? 'bitcoincash' : 'bchtest'
+function mainnetOnlyError (address) {
+  return new Error(`Refusing pool address ${address}: ${MAINNET_ONLY_MESSAGE}`)
 }
 
 /*
-  CashScript uses mainnet/testnet3/testnet4/chipnet/mocknet/regtest. The old
-  generic "testnet" name (and a bchtest: address with no config network) maps
-  explicitly to testnet4, the current testnet; any other value is rejected with
-  the accepted list rather than passed to ElectrumNetworkProvider to throw.
+  Mainnet is the only network this CLI accepts. There is deliberately no
+  testnet/chipnet mapping: a non-mainnet config is rejected before any provider
+  is constructed.
 */
 function resolveNetwork (network) {
   if (network === undefined || network === null || network === '') return Network.MAINNET
   const normalized = String(network).toLowerCase()
-  if (CASHSCRIPT_NETWORKS.includes(normalized)) return normalized
-  if (normalized in NETWORK_ALIASES) return NETWORK_ALIASES[normalized]
-  throw new Error(
-    `Unsupported network: ${network}. Accepted CashScript networks: ${CASHSCRIPT_NETWORKS.join(', ')} ` +
-    `(legacy alias: testnet -> ${NETWORK_ALIASES.testnet})`
-  )
+  if (normalized === Network.MAINNET) return Network.MAINNET
+  throw new Error(`Unsupported network: ${network}. ${MAINNET_ONLY_MESSAGE}`)
 }
 
 function networkForAddress (address) {
-  const lower = String(address).toLowerCase()
-  if (lower.startsWith('bchtest:')) return Network.TESTNET4
-  if (lower.startsWith('bitcoincash:')) return Network.MAINNET
-  throw new Error(`Unsupported pool address prefix: ${address} (expected bitcoincash: or bchtest:)`)
+  if (String(address).toLowerCase().startsWith(MAINNET_PREFIX)) return Network.MAINNET
+  throw mainnetOnlyError(address)
 }
 
 /*
-  The codec keeps the reference codec's prefix-only leniency. The CLI is
-  stricter: a pool deposit address is a CashScript P2SH32 contract, so it must
-  be a p-address with a 32-byte payload.
+  A pool deposit address is a CashScript P2SH32 contract on BCH mainnet, so it
+  must be a bitcoincash: p-address with a 32-byte payload. bchtest: is never
+  accepted here, even though the codec decodes it for PS010 parity.
 */
 function validatePoolDepositAddress (poolCashAddr) {
   if (typeof poolCashAddr !== 'string') {
     throw new Error('Pool deposit address must be a P2SH32 cashaddr string')
+  }
+  if (!poolCashAddr.toLowerCase().startsWith(MAINNET_PREFIX)) {
+    throw mainnetOnlyError(poolCashAddr)
   }
   const decoded = decodeCashAddress(poolCashAddr)
   if (typeof decoded === 'string') {
@@ -259,10 +256,10 @@ function normalizeControllerKey (controllerKey) {
   throw new Error('Controller key is required (WIF string or 32-byte private key)')
 }
 
-function deriveControllerAddress (privateKey, network) {
+function deriveControllerAddress (privateKey) {
   const result = privateKeyToP2pkhCashAddress({
     privateKey,
-    prefix: prefixForNetwork(network),
+    prefix: 'bitcoincash',
     throwErrors: true
   })
   return typeof result === 'string' ? result : result.address
@@ -301,8 +298,7 @@ async function buildAnnouncementTransaction ({
   })
 
   const privateKey = normalizeControllerKey(controllerKey)
-  const network = provider.network || Network.MAINNET
-  const address = controllerAddress || deriveControllerAddress(privateKey, network)
+  const address = controllerAddress || deriveControllerAddress(privateKey)
   const template = new SignatureTemplate(privateKey, SIGHASH, SignatureAlgorithm.ECDSA)
 
   const allUtxos = await provider.getUtxos(address)
@@ -400,10 +396,10 @@ function stringifyJson (value) {
 
 /*
   Last line of defence before broadcasting: the signed tx must carry exactly
-  the announced script, decode back to the same printed fields, and use the
-  prefix implied by the resolved network. Any mismatch aborts the broadcast.
+  the announced script, decode back to the same printed fields, and use a BCH
+  mainnet pool address. Any mismatch aborts the broadcast.
 */
-function verifyAnnouncementTransaction ({ txHex, scriptHex, fields, network }) {
+function verifyAnnouncementTransaction ({ txHex, scriptHex, fields }) {
   let decodedTx
   try {
     decodedTx = decodeTransaction(hexToBin(txHex))
@@ -441,11 +437,10 @@ function verifyAnnouncementTransaction ({ txHex, scriptHex, fields, network }) {
     }
   }
 
-  const expectedPrefix = prefixForNetwork(network)
-  if (!fields.poolCashAddr.startsWith(`${expectedPrefix}:`)) {
+  if (!fields.poolCashAddr.toLowerCase().startsWith(MAINNET_PREFIX)) {
     throw new Error(
-      `Refusing to broadcast: pool address ${fields.poolCashAddr} does not match network ${network} ` +
-      `(expected ${expectedPrefix}: prefix)`
+      `Refusing to broadcast: pool address ${fields.poolCashAddr} is not a BCH mainnet ` +
+      `${MAINNET_PREFIX} address`
     )
   }
 
@@ -504,13 +499,6 @@ async function runAnnouncement ({
     ? resolveNetwork(cfg.network)
     : networkForAddress(poolAddress)
 
-  const expectedPrefix = prefixForNetwork(network)
-  if (!poolAddress.startsWith(`${expectedPrefix}:`)) {
-    throw new Error(
-      `Pool address ${poolAddress} does not match network ${network} (expected ${expectedPrefix}: prefix)`
-    )
-  }
-
   let provider = null
   const getProvider = () => {
     if (!provider) provider = providerFactory(network)
@@ -553,8 +541,7 @@ async function runAnnouncement ({
     verifyAnnouncementTransaction({
       txHex: built.txHex,
       scriptHex: announcement.scriptHex,
-      fields: fieldsFromAnnouncement(announcement),
-      network
+      fields: fieldsFromAnnouncement(announcement)
     })
     txid = await getProvider().sendRawTransaction(built.txHex)
   }

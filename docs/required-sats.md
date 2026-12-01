@@ -1,5 +1,7 @@
 # `requiredSats`: the PS010 formula and the pin-service dust guard
 
+Our payment tooling is BCH mainnet-only; testnet and chipnet are not supported.
+
 The normative definition is PS010 §3.2/§3.3, implemented once in
 [`lib/pool-registry/pricing.js`](../lib/pool-registry/pricing.js):
 
