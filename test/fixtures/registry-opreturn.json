@@ -1,0 +1,30 @@
+{
+  "source": "psf-multisig-approval v3 test/unit/ps009v2-vectors-unit.js (PSP1_GENESIS_HEX, PSP1_CHAINED_HEX)",
+  "note": "Frozen PS010 §4.1 fixture vectors. Do not edit without updating both codecs.",
+  "vectors": [
+    {
+      "name": "genesis",
+      "scriptHex": "6a0450535031010136626974636f696e636173683a707a7970646633777638397a7937356d766a6a346165746e36336e71387363336375666d6e6b7a7a6a7108c0090e000000000008d007000000000000200000000000000000000000000000000000000000000000000000000000000000",
+      "expected": {
+        "lokad": "PSP1",
+        "version": 1,
+        "poolCashAddr": "bitcoincash:pzypdf3wv89zy75mvjj4aetn63nq8sc3cufmnkzzjq",
+        "validFromHeight": 920000,
+        "satsPerMb": 2000,
+        "prevRegistryTxid": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    {
+      "name": "chained",
+      "scriptHex": "6a0450535031010136626974636f696e636173683a707a7970646633777638397a7937356d766a6a346165746e36336e71387363336375666d6e6b7a7a6a7108c0090e000000000008d007000000000000205ff64d25931d320d358bc3dc5f3dacd5f3634f6a1c25c662fdad8144cd1feaf8",
+      "expected": {
+        "lokad": "PSP1",
+        "version": 1,
+        "poolCashAddr": "bitcoincash:pzypdf3wv89zy75mvjj4aetn63nq8sc3cufmnkzzjq",
+        "validFromHeight": 920000,
+        "satsPerMb": 2000,
+        "prevRegistryTxid": "f8ea1fcd4481adfd62c6251c6a4f63f3d5ac3d5fdcc38b350d321d93254df65f"
+      }
+    }
+  ]
+}

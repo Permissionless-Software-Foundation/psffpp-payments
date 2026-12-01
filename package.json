@@ -11,8 +11,15 @@
     "consolidate": "node scripts/consolidate.mjs",
     "split": "node scripts/split.mjs",
     "claim-cosign": "node scripts/claim-cosign.mjs",
+    "compute-sats-per-mb": "node scripts/compute-sats-per-mb.mjs",
+    "announce-registry": "node scripts/announce-registry.mjs",
     "test": "npm run compile && mocha --timeout 30000 'test/**/*.test.js'",
     "test:unit": "npm test"
+  },
+  "standard": {
+    "env": [
+      "mocha"
+    ]
   },
   "keywords": [
     "bitcoin-cash",

@@ -124,7 +124,7 @@ later input, and never on any output.
 
 - `encodeAnnouncement({ poolCashAddr, validFromHeight, satsPerMb, prevRegistryTxid }) → hex script / outputs`
 - `decodeAnnouncement(opReturnHexOrAsm) → fields | null`
-- `requiredSats({ fileSizeBytes, satsPerMb }) → ceil(fileSizeBytes / 1e6 * satsPerMb)`
+- `requiredSats({ fileSizeBytes, satsPerMb }) → max(ceil(fileSizeBytes * satsPerMb / 1e6), ceil(satsPerMb / 10))` — the PS010 §3.2/§3.3 required-amount rule, including the 100 KB minimum charge; clients and validators must not re-derive it
 - Unit tests with **fixture vectors** in `psffpp-payments/test/fixtures/registry-opreturn.json`
 
 Pin-service and announce CLI **must** import this lib (path dependency or published workspace package) — do not reimplement decode in pin-service.

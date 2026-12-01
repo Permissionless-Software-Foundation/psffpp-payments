@@ -106,7 +106,7 @@ describe('PoolContract.split', function () {
   })
 
   it('folds integer-division remainder into the treasury', async function () {
-    // 100001 * 20/100 = 20000; remaining 80001; share 26667; rem 80001-80001=0? 
+    // 100001 * 20/100 = 20000; remaining 80001; share 26667; rem 80001-80001=0?
     // 80001 / 3 = 26667, rem = 80001 - 80001 = 0
     // Use 100003: remaining = 80003 - wait 100003*20/100=20000, rem=80003, share=26667, r=80003-80001=2
     const poolValue = 100_003n
