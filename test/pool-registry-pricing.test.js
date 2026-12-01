@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
+import * as pricing from '../lib/pool-registry/pricing.js'
 import {
-  DUST_SATS,
   MIN_CHARGE_BYTES,
   computeSatsPerMb,
   requiredSats
@@ -46,42 +46,36 @@ describe('pool-registry pricing', function () {
     })
   })
 
-  describe('requiredSats', function () {
-    it('exports the normative floors', function () {
+  describe('requiredSats (PS010 §3.2/§3.3)', function () {
+    it('exports the 100 KB minimum-charge threshold', function () {
       assert.equal(MIN_CHARGE_BYTES, 100_000)
-      assert.equal(DUST_SATS, 546)
+      assert.equal(pricing.DUST_SATS, undefined)
     })
 
-    it('floors an empty file at the dust limit', function () {
-      assert.equal(requiredSats({ fileSizeBytes: 0, satsPerMb: 2000 }), 546)
+    it('matches the spec formula exactly at the 0.1 MB floor', function () {
+      assert.equal(requiredSats({ fileSizeBytes: 100_000, satsPerMb: 2000 }), 200)
     })
 
-    it('floors a single byte at the dust limit', function () {
-      assert.equal(requiredSats({ fileSizeBytes: 1, satsPerMb: 2000 }), 546)
+    it('floors a 90 KB file at 200 sats (not 546)', function () {
+      // metered ceil(90000 * 2000 / 1e6) = 180; floor ceil(0.1 * 2000) = 200.
+      assert.equal(requiredSats({ fileSizeBytes: 90_000, satsPerMb: 2000 }), 200)
     })
 
-    it('floors 10 KB at 2000 sats/MB to dust', function () {
-      // metered ceil(10000 * 2000 / 1e6) = 20; floor max(200, 546) = 546.
-      assert.equal(requiredSats({ fileSizeBytes: 10_000, satsPerMb: 2000 }), 546)
+    it('floors a 1-byte file at 200 sats', function () {
+      // metered ceil(1 * 2000 / 1e6) = 1; floor ceil(0.1 * 2000) = 200.
+      assert.equal(requiredSats({ fileSizeBytes: 1, satsPerMb: 2000 }), 200)
     })
 
-    it('floors 100 KB at 2000 sats/MB to dust', function () {
-      // metered 200; 100 KB floor 200; dust floor 546 wins.
-      assert.equal(requiredSats({ fileSizeBytes: 100_000, satsPerMb: 2000 }), 546)
-    })
-
-    it('floors 100 KB at 5084 sats/MB to dust', function () {
-      // metered ceil(0.1 * 5084) = 509; 100 KB floor 509; dust floor 546 wins.
-      assert.equal(requiredSats({ fileSizeBytes: 100_000, satsPerMb: 5084 }), 546)
+    it('floors an empty file at 200 sats', function () {
+      assert.equal(requiredSats({ fileSizeBytes: 0, satsPerMb: 2000 }), 200)
     })
 
     it('lets the metered charge win at exactly 1 MB and 2000 sats/MB', function () {
-      // metered 2000; floor max(200, 546) = 546.
       assert.equal(requiredSats({ fileSizeBytes: 1_000_000, satsPerMb: 2000 }), 2000)
     })
 
-    it('applies the 100 KB minimum above the dust limit', function () {
-      // Tiny file at 10000 sats/MB: metered 1; 100 KB floor 1000 beats dust.
+    it('applies the 100 KB minimum above 546 sats', function () {
+      // Tiny file at 10000 sats/MB: metered 1; 100 KB floor 1000.
       assert.equal(requiredSats({ fileSizeBytes: 1, satsPerMb: 10_000 }), 1000)
     })
 
@@ -105,6 +99,20 @@ describe('pool-registry pricing', function () {
       )
     })
 
+    it('returns 0 for a zero rate so callers can apply their own rejection policy', function () {
+      assert.equal(requiredSats({ fileSizeBytes: 0, satsPerMb: 0 }), 0)
+      assert.equal(requiredSats({ fileSizeBytes: 1, satsPerMb: 0 }), 0)
+      assert.equal(requiredSats({ fileSizeBytes: '1000000', satsPerMb: '0' }), 0)
+    })
+
+    it('documents the pin-service dust divergence as an implementation note', function () {
+      // The pin-service refuses amounts below the 546-sat BCH dust limit.
+      // requiredSats() itself follows PS010 §3.2 and does NOT apply that bound.
+      const specAmount = requiredSats({ fileSizeBytes: 90_000, satsPerMb: 2000 })
+      assert.equal(specAmount, 200)
+      assert.notEqual(specAmount, 546)
+    })
+
     it('rejects negative, fractional, or unsafe inputs', function () {
       assert.throws(() => requiredSats({ fileSizeBytes: -1, satsPerMb: 1 }), (err) => err.code === 'PRICING_BAD_INPUT')
       assert.throws(() => requiredSats({ fileSizeBytes: 1.5, satsPerMb: 1 }), (err) => err.code === 'PRICING_BAD_INPUT')
@@ -112,10 +120,9 @@ describe('pool-registry pricing', function () {
       assert.throws(() => requiredSats({ fileSizeBytes: 1, satsPerMb: 1.5 }), (err) => err.code === 'PRICING_BAD_INPUT')
     })
 
-    it('rejects non-finite or non-positive rates', function () {
+    it('rejects non-finite inputs', function () {
       assert.throws(() => requiredSats({ fileSizeBytes: NaN, satsPerMb: 1 }), (err) => err.code === 'PRICING_BAD_INPUT')
       assert.throws(() => requiredSats({ fileSizeBytes: Infinity, satsPerMb: 1 }), (err) => err.code === 'PRICING_BAD_INPUT')
-      assert.throws(() => requiredSats({ fileSizeBytes: 1, satsPerMb: 0 }), (err) => err.code === 'PRICING_BAD_INPUT')
       assert.throws(() => requiredSats({ fileSizeBytes: 1, satsPerMb: NaN }), (err) => err.code === 'PRICING_BAD_INPUT')
       assert.throws(() => requiredSats({ fileSizeBytes: 1, satsPerMb: Infinity }), (err) => err.code === 'PRICING_BAD_INPUT')
     })
