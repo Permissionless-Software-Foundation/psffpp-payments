@@ -4,7 +4,8 @@ Shared encode/decode and pricing helpers for the PSFFPP pool registry. This is
 the production home of the frozen wire format described in
 [`docs/infra-changes.md`](../../docs/infra-changes.md) §"Protocol: Pool registry
 OP_RETURN (frozen)". The pin-service and the ops CLIs must import this module;
-do not reimplement PSP1 decoding elsewhere.
+do not reimplement PSP1 decoding elsewhere. Our tooling is BCH mainnet-only:
+`announce-registry` accepts only `bitcoincash:` P2SH32 pool addresses.
 
 ## Wire layout
 
