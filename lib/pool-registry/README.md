@@ -74,23 +74,25 @@ script and silently returning `null`.
 
 ```text
 max( ceil(fileSizeBytes * satsPerMb / 1e6),   # metered charge
-     ceil(satsPerMb / 10) )                   # 100 KB minimum charge
+     ceil(satsPerMb / 10),                    # 100 KB minimum charge
+     546 )                                    # BCH network dust bound
 ```
 
 The 100 KB minimum charge is part of this helper; `MIN_CHARGE_BYTES` (100000)
 is exported for callers that need the threshold. Clients and validators **must
-not** re-derive or add floors of their own. `computeSatsPerMb()` is an ops
-convenience for deriving an integer epoch rate; it deliberately does not
-interact with these rules.
+not** re-derive or add floors of their own (the pin-service must not re-derive
+a floor from `fileSizeBytes`). `computeSatsPerMb()` is an ops convenience for
+deriving an integer epoch rate; it deliberately does not interact with these
+rules.
 
-### Implementation note: 546-sat dust guard (not PS010 §3.2)
+### Dust bound (normative since PS010 amendment 2026-12-11)
 
-The pin-service additionally refuses claims whose required amount would be
-below the BCH dust limit (546 sats), because such an output cannot be relayed.
-That bound is an implementation guard, **not part of PS010 §3.2**, and needs a
-PS010 amendment if it should become normative. `requiredSats()` does not apply
-it: a 90 KB file at 2000 sats/MB needs 200 sats per spec, while the pin-service
-will demand 546. See [`docs/required-sats.md`](../../docs/required-sats.md).
+The 546-sat BCH dust bound is part of PS010 §3.3 (specifications PR #12) and is
+applied inside `requiredSats()`; `DUST_SATS` (`546n`) is exported for callers
+that need the constant. An output below the network dust limit cannot be
+relayed, so the price can never fall below it: a 90 KB file at 2000 sats/MB now
+requires 546 sats straight from the shared function. See
+[`docs/required-sats.md`](../../docs/required-sats.md).
 
 ## Parity / reference implementation
 

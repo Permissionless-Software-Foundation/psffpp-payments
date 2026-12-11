@@ -47,35 +47,36 @@ describe('pool-registry pricing', function () {
   })
 
   describe('requiredSats (PS010 §3.2/§3.3)', function () {
-    it('exports the 100 KB minimum-charge threshold', function () {
+    it('exports the 100 KB minimum-charge threshold and the dust bound', function () {
       assert.equal(MIN_CHARGE_BYTES, 100_000)
-      assert.equal(pricing.DUST_SATS, undefined)
+      assert.equal(pricing.DUST_SATS, 546n)
     })
 
-    it('matches the spec formula exactly at the 0.1 MB floor', function () {
-      assert.equal(requiredSats({ fileSizeBytes: 100_000, satsPerMb: 2000 }), 200)
+    it('applies the dust bound at the 0.1 MB floor', function () {
+      // metered 200, floor 200, dust 546 -> 546.
+      assert.equal(requiredSats({ fileSizeBytes: 100_000, satsPerMb: 2000 }), 546)
     })
 
-    it('floors a 90 KB file at 200 sats (not 546)', function () {
-      // metered ceil(90000 * 2000 / 1e6) = 180; floor ceil(0.1 * 2000) = 200.
-      assert.equal(requiredSats({ fileSizeBytes: 90_000, satsPerMb: 2000 }), 200)
+    it('floors a 90 KB file at 546 sats (dust bound)', function () {
+      // metered ceil(90000 * 2000 / 1e6) = 180; floor ceil(0.1 * 2000) = 200; dust 546.
+      assert.equal(requiredSats({ fileSizeBytes: 90_000, satsPerMb: 2000 }), 546)
     })
 
-    it('floors a 1-byte file at 200 sats', function () {
-      // metered ceil(1 * 2000 / 1e6) = 1; floor ceil(0.1 * 2000) = 200.
-      assert.equal(requiredSats({ fileSizeBytes: 1, satsPerMb: 2000 }), 200)
+    it('floors a 1-byte file at 546 sats (dust bound)', function () {
+      // metered ceil(1 * 2000 / 1e6) = 1; floor ceil(0.1 * 2000) = 200; dust 546.
+      assert.equal(requiredSats({ fileSizeBytes: 1, satsPerMb: 2000 }), 546)
     })
 
-    it('floors an empty file at 200 sats', function () {
-      assert.equal(requiredSats({ fileSizeBytes: 0, satsPerMb: 2000 }), 200)
+    it('floors an empty file at 546 sats (dust bound)', function () {
+      assert.equal(requiredSats({ fileSizeBytes: 0, satsPerMb: 2000 }), 546)
     })
 
     it('lets the metered charge win at exactly 1 MB and 2000 sats/MB', function () {
       assert.equal(requiredSats({ fileSizeBytes: 1_000_000, satsPerMb: 2000 }), 2000)
     })
 
-    it('applies the 100 KB minimum above 546 sats', function () {
-      // Tiny file at 10000 sats/MB: metered 1; 100 KB floor 1000.
+    it('lets the 100 KB minimum win above the dust bound (1000 sats)', function () {
+      // Tiny file at 10000 sats/MB: metered 1; 100 KB floor 1000; dust 546 -> 1000.
       assert.equal(requiredSats({ fileSizeBytes: 1, satsPerMb: 10_000 }), 1000)
     })
 
@@ -105,12 +106,11 @@ describe('pool-registry pricing', function () {
       assert.equal(requiredSats({ fileSizeBytes: '1000000', satsPerMb: '0' }), 0)
     })
 
-    it('documents the pin-service dust divergence as an implementation note', function () {
-      // The pin-service refuses amounts below the 546-sat BCH dust limit.
-      // requiredSats() itself follows PS010 §3.2 and does NOT apply that bound.
-      const specAmount = requiredSats({ fileSizeBytes: 90_000, satsPerMb: 2000 })
-      assert.equal(specAmount, 200)
-      assert.notEqual(specAmount, 546)
+    it('applies the dust bound inside requiredSats() (PS010 §3.3)', function () {
+      // The 546-sat bound is normative and lives in this function; callers must
+      // not re-derive it from fileSizeBytes.
+      assert.equal(requiredSats({ fileSizeBytes: 90_000, satsPerMb: 2000 }), 546)
+      assert.equal(pricing.DUST_SATS, 546n)
     })
 
     it('rejects negative, fractional, or unsafe inputs', function () {
