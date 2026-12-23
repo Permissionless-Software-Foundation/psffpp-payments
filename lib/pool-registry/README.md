@@ -74,24 +74,25 @@ script and silently returning `null`.
 
 ```text
 max( ceil(fileSizeBytes * satsPerMb / 1e6),   # metered charge
-     ceil(satsPerMb / 10),                    # 100 KB minimum charge
-     546 )                                    # BCH network dust bound
+     4000 )                                    # flat minimum payment
 ```
 
-The 100 KB minimum charge is part of this helper; `MIN_CHARGE_BYTES` (100000)
-is exported for callers that need the threshold. Clients and validators **must
-not** re-derive or add floors of their own (the pin-service must not re-derive
-a floor from `fileSizeBytes`). `computeSatsPerMb()` is an ops convenience for
-deriving an integer epoch rate; it deliberately does not interact with these
-rules.
+The flat 4,000-sat minimum payment is part of this helper; `MIN_PAYMENT_SATS`
+(`4000n`) is exported for callers that need the constant. Clients and
+validators **must not** re-derive or add floors of their own (the pin-service
+must not re-derive a floor from `fileSizeBytes`). `computeSatsPerMb()` is an
+ops convenience for deriving an integer epoch rate; it deliberately does not
+interact with these rules.
 
-### Dust bound (normative since PS010 amendment 2026-12-11)
+### Minimum payment (normative since PS010 amendment 2026-12-24)
 
-The 546-sat BCH dust bound is part of PS010 §3.3 (specifications PR #12) and is
-applied inside `requiredSats()`; `DUST_SATS` (`546n`) is exported for callers
-that need the constant. An output below the network dust limit cannot be
-relayed, so the price can never fall below it: a 90 KB file at 2000 sats/MB now
-requires 546 sats straight from the shared function. See
+The flat 4,000-sat minimum payment is part of PS010 §3.3 (amended 2026-12-24:
+keep $0.01/MB, raise the floor to 4,000 sats) and is applied inside
+`requiredSats()`. It replaces the old 100 KB minimum charge and subsumes the
+546-sat BCH dust bound: a 90 KB file at 2000 sats/MB now requires 4,000 sats
+straight from the shared function. `MIN_CHARGE_BYTES` (`100_000`) and
+`DUST_SATS` (`546n`) remain exported for API compatibility only (legacy,
+unused by `requiredSats()`). See
 [`docs/required-sats.md`](../../docs/required-sats.md).
 
 ## Parity / reference implementation

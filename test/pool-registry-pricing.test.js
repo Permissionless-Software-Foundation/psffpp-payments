@@ -47,42 +47,51 @@ describe('pool-registry pricing', function () {
   })
 
   describe('requiredSats (PS010 §3.2/§3.3)', function () {
-    it('exports the 100 KB minimum-charge threshold and the dust bound', function () {
+    it('exports the 4,000-sat minimum payment and legacy constants', function () {
+      assert.equal(pricing.MIN_PAYMENT_SATS, 4000n)
       assert.equal(MIN_CHARGE_BYTES, 100_000)
       assert.equal(pricing.DUST_SATS, 546n)
     })
 
-    it('applies the dust bound at the 0.1 MB floor', function () {
-      // metered 200, floor 200, dust 546 -> 546.
-      assert.equal(requiredSats({ fileSizeBytes: 100_000, satsPerMb: 2000 }), 546)
+    it('floors a 1-byte file at the 4,000-sat minimum', function () {
+      // metered ceil(1 * 2000 / 1e6) = 1; minimum 4000.
+      assert.equal(requiredSats({ fileSizeBytes: 1, satsPerMb: 2000 }), 4000)
     })
 
-    it('floors a 90 KB file at 546 sats (dust bound)', function () {
-      // metered ceil(90000 * 2000 / 1e6) = 180; floor ceil(0.1 * 2000) = 200; dust 546.
-      assert.equal(requiredSats({ fileSizeBytes: 90_000, satsPerMb: 2000 }), 546)
+    it('floors an empty file at the 4,000-sat minimum', function () {
+      assert.equal(requiredSats({ fileSizeBytes: 0, satsPerMb: 2000 }), 4000)
     })
 
-    it('floors a 1-byte file at 546 sats (dust bound)', function () {
-      // metered ceil(1 * 2000 / 1e6) = 1; floor ceil(0.1 * 2000) = 200; dust 546.
-      assert.equal(requiredSats({ fileSizeBytes: 1, satsPerMb: 2000 }), 546)
+    it('floors a 90 KB file at the 4,000-sat minimum', function () {
+      // metered ceil(90000 * 2000 / 1e6) = 180; minimum 4000.
+      assert.equal(requiredSats({ fileSizeBytes: 90_000, satsPerMb: 2000 }), 4000)
     })
 
-    it('floors an empty file at 546 sats (dust bound)', function () {
-      assert.equal(requiredSats({ fileSizeBytes: 0, satsPerMb: 2000 }), 546)
+    it('floors a 100 KB file at 5700 sats/MB at the 4,000-sat minimum', function () {
+      // metered ceil(100000 * 5700 / 1e6) = 570; minimum 4000.
+      assert.equal(requiredSats({ fileSizeBytes: 100_000, satsPerMb: 5700 }), 4000)
     })
 
-    it('lets the metered charge win at exactly 1 MB and 2000 sats/MB', function () {
-      assert.equal(requiredSats({ fileSizeBytes: 1_000_000, satsPerMb: 2000 }), 2000)
+    it('lets the metered charge win at 1 MB and 2 MB (5700 sats/MB)', function () {
+      assert.equal(requiredSats({ fileSizeBytes: 1_000_000, satsPerMb: 5700 }), 5700)
+      assert.equal(requiredSats({ fileSizeBytes: 2_000_000, satsPerMb: 5700 }), 11_400)
     })
 
-    it('lets the 100 KB minimum win above the dust bound (1000 sats)', function () {
-      // Tiny file at 10000 sats/MB: metered 1; 100 KB floor 1000; dust 546 -> 1000.
-      assert.equal(requiredSats({ fileSizeBytes: 1, satsPerMb: 10_000 }), 1000)
+    it('floors a metered charge below 4,000 (tiny file at high rate)', function () {
+      // 100 KB at 10000 sats/MB: metered 1000; minimum 4000.
+      assert.equal(requiredSats({ fileSizeBytes: 100_000, satsPerMb: 10_000 }), 4000)
+      // Tiny file at 10000 sats/MB: metered 1; minimum 4000.
+      assert.equal(requiredSats({ fileSizeBytes: 1, satsPerMb: 10_000 }), 4000)
+    })
+
+    it('floors at 4,000 for a non-zero rate that is very small', function () {
+      assert.equal(requiredSats({ fileSizeBytes: 1, satsPerMb: 1 }), 4000)
+      assert.equal(requiredSats({ fileSizeBytes: 100_000, satsPerMb: 1 }), 4000)
     })
 
     it('rounds fractional megabytes up', function () {
-      assert.equal(requiredSats({ fileSizeBytes: 1_500_000, satsPerMb: 1000 }), 1500)
-      assert.equal(requiredSats({ fileSizeBytes: 1_000_001, satsPerMb: 1000 }), 1001)
+      assert.equal(requiredSats({ fileSizeBytes: 1_500_000, satsPerMb: 4000 }), 6000)
+      assert.equal(requiredSats({ fileSizeBytes: 1_000_001, satsPerMb: 5000 }), 5001)
     })
 
     it('stays exact for bigint-sized inputs', function () {
@@ -106,11 +115,11 @@ describe('pool-registry pricing', function () {
       assert.equal(requiredSats({ fileSizeBytes: '1000000', satsPerMb: '0' }), 0)
     })
 
-    it('applies the dust bound inside requiredSats() (PS010 §3.3)', function () {
-      // The 546-sat bound is normative and lives in this function; callers must
-      // not re-derive it from fileSizeBytes.
-      assert.equal(requiredSats({ fileSizeBytes: 90_000, satsPerMb: 2000 }), 546)
-      assert.equal(pricing.DUST_SATS, 546n)
+    it('applies the 4,000-sat minimum inside requiredSats() (PS010 §3.3)', function () {
+      // The floor is normative and lives in this function; callers must not
+      // re-derive it from fileSizeBytes.
+      assert.equal(requiredSats({ fileSizeBytes: 90_000, satsPerMb: 2000 }), 4000)
+      assert.equal(pricing.MIN_PAYMENT_SATS, 4000n)
     })
 
     it('rejects negative, fractional, or unsafe inputs', function () {
